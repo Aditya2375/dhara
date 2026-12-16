@@ -9,7 +9,7 @@ Bharatiya Nyaya Sanhita, 2023 that cover it, quotes the Act, tells you the
 punishment and whether the offence is cognizable and bailable, and then what to
 do in the first hour.
 
-Live: <https://dhara-eta.vercel.app> · Built for the BharatGen Embeddathon, Techfest 2026.
+Built for the BharatGen Embeddathon, Techfest 2026. Live link is added once the deployment is verified.
 
 ---
 
