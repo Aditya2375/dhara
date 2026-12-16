@@ -5,6 +5,7 @@ const state = {
   index: null,
   loading: null,
   lastQuery: "",
+  runId: 0,
 };
 
 const el = {
@@ -42,6 +43,10 @@ function loadIndex() {
     const n = Object.keys(idx.sections).length || new Set(idx.chunks.map((c) => c.section)).size;
     el.indexNote.textContent = `${n} sections, ${idx.dims} dimensions`;
     return idx;
+  }).catch((err) => {
+    // A failed load must not poison every later search: clear it so the next try refetches.
+    state.loading = null;
+    throw err;
   });
   return state.loading;
 }
@@ -75,12 +80,6 @@ function rank(idx, q) {
     out.push({ chunk: idx.chunks[i], score: acc / ((Math.sqrt(dn) || 1) * qn), passage: "" });
   }
   return out.sort((a, b) => b.score - a.score);
-}
-
-function dot(a, b) {
-  let s = 0;
-  for (let i = 0; i < a.length; i += 1) s += a[i] * b[i];
-  return s;
 }
 
 async function search(text) {
@@ -244,6 +243,7 @@ async function run(text) {
     return;
   }
   state.lastQuery = q;
+  const runId = (state.runId += 1);
   el.submit.disabled = true;
   el.results.hidden = false;
   el.results.innerHTML = `<div class="results-head"><h2>Reading the Act</h2></div>
@@ -251,11 +251,13 @@ async function run(text) {
   el.next.hidden = true;
   try {
     const out = await search(q);
+    if (runId !== state.runId) return; // a newer search already took over
     renderResults(out);
   } catch (err) {
+    if (runId !== state.runId) return;
     renderError(err.message);
   } finally {
-    el.submit.disabled = false;
+    if (runId === state.runId) el.submit.disabled = false;
   }
 }
 
@@ -282,11 +284,14 @@ el.results.addEventListener("click", async (e) => {
   const copy = e.target.closest("[data-copy]");
   if (copy) {
     const idx = state.index;
-    const chunk = idx.chunks.find((c) => c.number === copy.dataset.copy);
+    const number = copy.dataset.copy;
+    const chunk = idx.chunks.find((c) => c.section === number);
+    const sec = (chunk && idx.sections[number]) || {};
+    if (!chunk) return;
     const text = [
-      `Bharatiya Nyaya Sanhita, 2023 — Section ${chunk.number}: ${chunk.title}`,
-      chunk.text,
-      chunk.cognizable ? `${chunk.cognizable} ${chunk.bailable} ${chunk.court}`.trim() : "",
+      `Bharatiya Nyaya Sanhita, 2023 — Section ${number}: ${sec.title || ""}`.trim(),
+      sec.text || chunk.text,
+      sec.cognizable ? `${sec.cognizable} ${sec.bailable} ${sec.court}`.replace(/\s+/g, " ").trim() : "",
       "",
       `What I described: ${state.lastQuery}`,
       "Source: Gazette of India, 25 December 2023.",
