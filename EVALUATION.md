@@ -77,6 +77,18 @@ Centring is the one non-obvious step: every embedding model pulls all texts towa
 common direction, so subtracting the Act's own average vector from both sides
 separates neighbours. It costs one array of 1,024 numbers and no extra calls.
 
+## The evidence in the repository
+
+- `eval/results.json` is the raw output of one run of `eval/run_eval.mjs` against
+  the live endpoint on 16 December 2026: every case, what it returned, whether the
+  expected section was in the top three, and every failure written out.
+- `eval/query_vectors.json` holds the 300 query vectors (60 situations, five
+  languages) exactly as the live endpoint returned them, 1,024 numbers each, so the
+  numbers above can be audited without a key. Re-running `npm run eval` calls the
+  model again.
+- The index the product ships (`public/data/index.json`, `vectors.bin`) is the real
+  output of embedding the 358 sections, not a stub.
+
 ## Limits of this evaluation
 
 - The labels are written by the person who built the product. They are in the
