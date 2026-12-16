@@ -1,0 +1,14 @@
+{
+  "name": "dhara",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Say what happened, in your language. Get the sections of the Bharatiya Nyaya Sanhita that cover it.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "index": "node scripts/build_index.mjs",
+    "dev": "node scripts/dev_server.mjs",
+    "eval": "node eval/run_eval.mjs"
+  }
+}
