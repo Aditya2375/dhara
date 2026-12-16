@@ -145,9 +145,10 @@ function variantTable(chunk) {
 }
 
 function hitHTML(chunk, score, rank) {
-  const tags = tagsFor(chunk)
-    .map((t, i) => `${i ? '<span class="dot"></span>' : ""}<span>${esc(t)}</span>`)
-    .join("");
+  const tagParts = tagsFor(chunk);
+  const tags = tagParts.length
+    ? tagParts.map((t, i) => `${i ? '<span class="dot"></span>' : ""}<span>${esc(t)}</span>`).join("")
+    : '<span class="quiet">The First Schedule does not list this section on its own</span>';
   const punish = chunk.punishment
     ? `<p class="punish"><span class="label">Punishment</span> ${esc(chunk.punishment)}</p>`
     : "";
