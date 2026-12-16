@@ -1,0 +1,317 @@
+/* Dhara — the page. No framework, no build step.
+   One network call to the model, through our own server, then arithmetic. */
+
+const state = {
+  index: null,
+  loading: null,
+  lastQuery: "",
+};
+
+const el = {
+  form: document.getElementById("ask-form"),
+  input: document.getElementById("situation"),
+  submit: document.getElementById("submit"),
+  hint: document.getElementById("hint"),
+  examples: document.getElementById("examples"),
+  results: document.getElementById("results"),
+  next: document.getElementById("next"),
+  modelNote: document.getElementById("model-note"),
+  indexNote: document.getElementById("index-note"),
+};
+
+const esc = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function loadIndex() {
+  if (state.index) return Promise.resolve(state.index);
+  if (state.loading) return state.loading;
+  state.loading = Promise.all([
+    fetch("/data/index.json").then((r) => {
+      if (!r.ok) throw new Error("index unavailable");
+      return r.json();
+    }),
+    fetch("/data/vectors.bin").then((r) => {
+      if (!r.ok) throw new Error("vectors unavailable");
+      return r.arrayBuffer();
+    }),
+  ]).then(([idx, buf]) => {
+    idx.q = new Int8Array(buf);
+    idx.sections = idx.sections || {};
+    state.index = idx;
+    el.modelNote.textContent = idx.model === "hash-bow-baseline" ? "Keyword baseline (no model)" : idx.model;
+    const n = Object.keys(idx.sections).length || new Set(idx.chunks.map((c) => c.section)).size;
+    el.indexNote.textContent = `${n} sections, ${idx.dims} dimensions`;
+    return idx;
+  });
+  return state.loading;
+}
+
+/**
+ * One vector per section, both sides centred on the Act's own average. Centring
+ * costs nothing and measurably sharpens the ranking: every embedding model pulls
+ * every text towards a common direction, and subtracting it separates neighbours.
+ */
+function rank(idx, q) {
+  const dims = idx.dims;
+  const centre = idx.centre;
+  const qc = new Float32Array(dims);
+  let qn = 0;
+  for (let d = 0; d < dims; d += 1) {
+    qc[d] = q[d] - centre[d];
+    qn += qc[d] * qc[d];
+  }
+  qn = Math.sqrt(qn) || 1;
+  const out = [];
+  for (let i = 0; i < idx.chunks.length; i += 1) {
+    const off = i * dims;
+    const scale = idx.scales[i] / 127;
+    let acc = 0;
+    let dn = 0;
+    for (let d = 0; d < dims; d += 1) {
+      const v = idx.q[off + d] * scale - centre[d];
+      acc += qc[d] * v;
+      dn += v * v;
+    }
+    out.push({ chunk: idx.chunks[i], score: acc / ((Math.sqrt(dn) || 1) * qn), passage: "" });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i += 1) s += a[i] * b[i];
+  return s;
+}
+
+async function search(text) {
+  const idx = await loadIndex();
+  const res = await fetch("/api/embed", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || "The model could not be reached.");
+
+  const q = Float32Array.from(json.vector);
+  const scored = rank(idx, q).map((r) => {
+    const sec = idx.sections[r.chunk.section] || {};
+    return {
+      score: r.score,
+      passage: r.passage,
+      chunk: {
+        id: r.chunk.section,
+        number: r.chunk.section,
+        title: sec.title || "",
+        text: sec.text || r.passage,
+        cognizable: sec.cognizable || "",
+        bailable: sec.bailable || "",
+        court: sec.court || "",
+        punishment: sec.punishment || "",
+        variants: sec.variants || [],
+      },
+    };
+  });
+  return { scored, ms: json.ms, dims: json.dims };
+}
+
+/* ---------- rendering ---------- */
+
+function tagsFor(chunk) {
+  const parts = [];
+  const cog = chunk.cognizable || "";
+  const bail = chunk.bailable || "";
+  if (cog) parts.push(cog.replace(/\.$/, ""));
+  if (bail) parts.push(bail.replace(/\.$/, ""));
+  if (chunk.court) parts.push(chunk.court.replace(/\.$/, ""));
+  return parts;
+}
+
+function variantTable(chunk) {
+  if (!chunk.variants || chunk.variants.length < 2) return "";
+  const rows = chunk.variants
+    .map(
+      (v) => `<tr>
+        <td class="vt-sub">${esc(v.sub ? `${chunk.number}(${v.sub})` : chunk.number)}</td>
+        <td>${esc(v.offence)}</td>
+        <td>${esc(v.punishment)}</td>
+        <td>${esc(v.cognizable)} ${esc(v.bailable)}</td>
+      </tr>`,
+    )
+    .join("");
+  return `<details class="variants"><summary>${chunk.variants.length} entries under this section</summary>
+    <table><thead><tr><th>Section</th><th>Offence</th><th>Punishment</th><th>Police / bail</th></tr></thead>
+    <tbody>${rows}</tbody></table></details>`;
+}
+
+function hitHTML(chunk, score, rank) {
+  const tags = tagsFor(chunk)
+    .map((t, i) => `${i ? '<span class="dot"></span>' : ""}<span>${esc(t)}</span>`)
+    .join("");
+  const punish = chunk.punishment
+    ? `<p class="punish"><span class="label">Punishment</span> ${esc(chunk.punishment)}</p>`
+    : "";
+  return `<article class="hit" data-section="${esc(chunk.number)}">
+    <div class="hit-num">${esc(chunk.number)}<small>BNS</small></div>
+    <div class="hit-body">
+      <h3>${esc(chunk.title || "Offence")}</h3>
+      <div class="tags">${tags}</div>
+      ${punish}
+      <p class="hit-text clamped" id="text-${esc(chunk.id)}">${esc(chunk.text)}</p>
+      <div class="hit-actions">
+        <button class="linkish" data-toggle="${esc(chunk.id)}">Read the full section</button>
+        <button class="linkish" data-copy="${esc(chunk.number)}">Copy this section</button>
+        <span class="score">${score.toFixed(3)}</span>
+      </div>
+      ${variantTable(chunk)}
+    </div>
+  </article>`;
+}
+
+function stepsFor(chunk) {
+  const cog = (chunk.cognizable || "").toLowerCase();
+  const nonCog = cog.includes("non-cognizable");
+  const steps = [];
+
+  if (nonCog) {
+    steps.push(
+      `The police cannot register an FIR on this on their own. It is <strong>non-cognizable</strong>, so you file a complaint before the Magistrate, who can then order an investigation. <span class="cite">BNSS 175(3)</span>`,
+    );
+    steps.push(
+      `You can still go to the police station and ask them to record your complaint. They must give you a receipt, and they will send it to the Magistrate. <span class="cite">BNSS 173(1)</span>`,
+    );
+  } else if (cog) {
+    steps.push(
+      `This is <strong>cognizable</strong>: go to any police station and they must register an FIR, whatever the area. <span class="cite">BNSS 173</span>`,
+    );
+    steps.push(
+      `If they refuse, ask for the refusal in writing. You can then send your complaint to the Superintendent of Police, who can investigate or direct a subordinate to. <span class="cite">BNSS 173(4)</span>`,
+    );
+  }
+
+  steps.push(
+    `Write down the date, time and place, and what was taken or done, before you forget a detail. Keep copies of everything you hand over.`,
+  );
+  steps.push(
+    `Ask for the FIR number and a copy of the FIR. It is free. <span class="cite">BNSS 173(2)</span>`,
+  );
+  return steps;
+}
+
+function renderResults({ scored, ms }) {
+  const top = scored.slice(0, 5).filter((s) => s.score > 0.2);
+  el.results.hidden = false;
+
+  if (top.length === 0) {
+    el.results.innerHTML = `<div class="results-head"><h2>Nothing close enough</h2>
+      <span class="meta">${ms} ms</span></div>
+      <p class="state">No section of the Act reads close to that. Try describing what
+      actually happened, who did what, to what and how, rather than naming a crime.</p>`;
+    el.next.hidden = true;
+    return;
+  }
+
+  const best = top[0].chunk;
+  el.results.innerHTML = `
+    <div class="results-head">
+      <h2>Sections that fit</h2>
+      <span class="meta">${ms} ms · ${top.length} of ${scored.length}</span>
+    </div>
+    <p class="verdict">The closest is <strong>${esc(best.title)}</strong>, section ${esc(best.number)}.
+    Read the Act's own words before you rely on it.</p>
+    ${top.map((s, i) => hitHTML(s.chunk, s.score, i)).join("")}`;
+
+  const steps = stepsFor(best);
+  el.next.hidden = false;
+  el.next.innerHTML = `<h2>What to do in the first hour</h2>
+    <ol class="steps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+}
+
+function renderError(message) {
+  el.results.hidden = false;
+  el.results.innerHTML = `<div class="results-head"><h2>Could not search</h2></div>
+    <p class="state">${esc(message)}</p>`;
+  el.next.hidden = true;
+}
+
+/* ---------- wiring ---------- */
+
+async function run(text) {
+  const q = text.trim();
+  if (q.length < 3) {
+    el.input.focus();
+    return;
+  }
+  state.lastQuery = q;
+  el.submit.disabled = true;
+  el.results.hidden = false;
+  el.results.innerHTML = `<div class="results-head"><h2>Reading the Act</h2></div>
+    <p class="state">Looking for the sections that read closest to what you described<span class="loading-line"></span></p>`;
+  el.next.hidden = true;
+  try {
+    const out = await search(q);
+    renderResults(out);
+  } catch (err) {
+    renderError(err.message);
+  } finally {
+    el.submit.disabled = false;
+  }
+}
+
+el.form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(el.input.value);
+});
+
+el.examples.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-q]");
+  if (!btn) return;
+  el.input.value = btn.dataset.q;
+  run(btn.dataset.q);
+});
+
+el.results.addEventListener("click", async (e) => {
+  const toggle = e.target.closest("[data-toggle]");
+  if (toggle) {
+    const p = document.getElementById(`text-${toggle.dataset.toggle}`);
+    const clamped = p.classList.toggle("clamped");
+    toggle.textContent = clamped ? "Read the full section" : "Show less";
+    return;
+  }
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    const idx = state.index;
+    const chunk = idx.chunks.find((c) => c.number === copy.dataset.copy);
+    const text = [
+      `Bharatiya Nyaya Sanhita, 2023 — Section ${chunk.number}: ${chunk.title}`,
+      chunk.text,
+      chunk.cognizable ? `${chunk.cognizable} ${chunk.bailable} ${chunk.court}`.trim() : "",
+      "",
+      `What I described: ${state.lastQuery}`,
+      "Source: Gazette of India, 25 December 2023.",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+      setTimeout(() => (copy.textContent = "Copy this section"), 1600);
+    } catch {
+      copy.textContent = "Copy failed";
+    }
+  }
+});
+
+// A question can arrive in the link: /?q=...
+const initial = new URLSearchParams(location.search).get("q");
+if (initial) {
+  el.input.value = initial;
+  run(initial);
+}
+
+// Warm the index once the page is idle, so the first search feels instant.
+if ("requestIdleCallback" in window) {
+  requestIdleCallback(() => loadIndex().catch(() => {}), { timeout: 2500 });
+} else {
+  setTimeout(() => loadIndex().catch(() => {}), 1200);
+}
