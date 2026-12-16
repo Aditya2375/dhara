@@ -42,6 +42,23 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Same-origin only: without this the route is a free embedding proxy for any site
+  // that learns the URL, paid for out of the team's event quota.
+  const origin = req.headers.origin;
+  if (origin) {
+    let originHost = "";
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      originHost = "";
+    }
+    const selfHost = (req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    if (!originHost || originHost !== selfHost) {
+      res.status(403).json({ error: "This endpoint only answers its own page." });
+      return;
+    }
+  }
+
   let body = req.body;
   if (typeof body === "string") {
     try {
@@ -51,7 +68,10 @@ export default async function handler(req, res) {
       return;
     }
   }
-  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  // strip control characters, keep the text the person actually typed
+  const text = typeof body?.text === "string"
+    ? body.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim()
+    : "";
   if (text.length < 3) {
     res.status(400).json({ error: "Say a little more about what happened." });
     return;
