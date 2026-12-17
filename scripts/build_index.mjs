@@ -135,24 +135,35 @@ async function main() {
     process.stdout.write("\n");
   }
 
-  // Only the full-text passage is shipped: measured best on the evaluation set,
-  // and it keeps the payload to one vector per section.
+  // Two passages per section are shipped: the full text, and the title on its own.
+  // The title carries the offence name ("Snatching", "Cheating") and fusing it with
+  // the full text lifted top-1 from 38% to 52% on the evaluation set; see
+  // EVALUATION.md. Sentences are measured but not shipped, so the payload stays two
+  // vectors per section.
   const shipped = chunks.filter((c) => c.kind === "f");
+  const shippedTitles = chunks.filter((c) => c.kind === "t");
   const dims = cache.get(shipped[0].id)?.length || DIMS;
-  const meanVec = new Float64Array(dims);
-  for (const c of shipped) {
-    const v = normalise(cache.get(c.id));
-    for (let i = 0; i < dims; i += 1) meanVec[i] += v[i] / shipped.length;
+
+  function pack(list) {
+    const centre = new Float64Array(dims);
+    for (const c of list) {
+      const v = normalise(cache.get(c.id));
+      for (let i = 0; i < dims; i += 1) centre[i] += v[i] / list.length;
+    }
+    const buf = new Int8Array(list.length * dims);
+    const scales = new Float32Array(list.length);
+    list.forEach((c, i) => {
+      const v = cache.get(c.id);
+      if (!v) throw new Error(`missing vector for ${c.id}`);
+      const { q, scale } = quantise(v);
+      buf.set(q, i * dims);
+      scales[i] = scale;
+    });
+    return { centre, buf, scales };
   }
-  const buf = new Int8Array(shipped.length * dims);
-  const scales = new Float32Array(shipped.length);
-  shipped.forEach((c, i) => {
-    const v = cache.get(c.id);
-    if (!v) throw new Error(`missing vector for ${c.id}`);
-    const { q, scale } = quantise(v);
-    buf.set(q, i * dims);
-    scales[i] = scale;
-  });
+
+  const full = pack(shipped);
+  const titles = pack(shippedTitles);
 
   const index = {
     model: stub ? "hash-bow-baseline" : process.env.PARAM2_MODEL || "param2-embedding",
@@ -165,7 +176,10 @@ async function main() {
       scheduleFrom: "First Schedule, classification of offences - National Crime Records Bureau, MHA",
     },
     vectors: "/data/vectors.bin",
-    centre: Array.from(meanVec, (x) => Number(x.toFixed(6))),
+    titleVectors: "/data/titles.bin",
+    centre: Array.from(full.centre, (x) => Number(x.toFixed(6))),
+    titleCentre: Array.from(titles.centre, (x) => Number(x.toFixed(6))),
+    titleWeight: 0.45,
     sections: Object.fromEntries(
       sections.map((x) => {
         const rows = bySection.get(x.number) || [];
@@ -184,15 +198,17 @@ async function main() {
         ];
       }),
     ),
-    scales: Array.from(scales, (x) => Number(x.toFixed(6))),
+    scales: Array.from(full.scales, (x) => Number(x.toFixed(6))),
+    titleScales: Array.from(titles.scales, (x) => Number(x.toFixed(6))),
     chunks: shipped.map(({ id, section, kind }) => ({ id, section, kind })),
   };
 
   await mkdir(path.join(root, "public", "data"), { recursive: true });
   await writeFile(path.join(root, "public", "data", "index.json"), JSON.stringify(index));
-  await writeFile(path.join(root, "public", "data", "vectors.bin"), Buffer.from(buf.buffer));
-  const mb = (buf.byteLength / 1048576).toFixed(2);
-  console.log(`wrote index.json + vectors.bin (${mb} MB, ${shipped.length} sections, ${dims} dims)`);
+  await writeFile(path.join(root, "public", "data", "vectors.bin"), Buffer.from(full.buf.buffer));
+  await writeFile(path.join(root, "public", "data", "titles.bin"), Buffer.from(titles.buf.buffer));
+  const mb = ((full.buf.byteLength + titles.buf.byteLength) / 1048576).toFixed(2);
+  console.log(`wrote index.json + vectors.bin + titles.bin (${mb} MB, ${shipped.length} sections, ${dims} dims)`);
 }
 
 main().catch((e) => {

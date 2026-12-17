@@ -25,7 +25,14 @@ http
     if (url.pathname === "/api/embed") {
       let raw = "";
       for await (const chunk of req) raw += chunk;
-      const body = raw ? JSON.parse(raw) : {};
+      // Hand the raw string to the route when it is not JSON, exactly as a
+      // platform runtime does, so a bad body gets a 400 instead of a crash.
+      let body = raw;
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        body = raw;
+      }
       const fake = {
         method: req.method,
         headers: req.headers,
