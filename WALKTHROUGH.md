@@ -43,6 +43,13 @@ the title embedded using the same instruction as the query, lifted top-1 from 38
 53% and top-3 from 60% to 68%. The weight was swept from 0.2 to 1.0 on the same 60
 cases, and so was the choice of embedding the title with or without the instruction.
 
+**Tapering the title by its length.** A title like "Theft" is the offence's name; a
+title like "Fraudulently suffering decree for sum not due" is a description, and at the
+same weight it pulled money questions towards sections about decrees. Weighting each
+title by `1 / (1 + 0.3 * length / 40)` lifted top-1 to 58%, top-3 to 70%, and
+cross-language agreement from 38% to 54%: names survive translation, descriptions do
+not.
+
 **The species rule.** The Act defines snatching as a species of theft in its own
 words: "Theft is snatching if, in order to commit theft, the offender suddenly or
 quickly or forcibly seizes...". Parsing that at build time lets the page put 304 first

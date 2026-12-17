@@ -104,8 +104,8 @@ On 60 situations written in five languages, asked in the words a person would us
 
 | | recall@1 | recall@3 | MRR |
 | --- | --- | --- | --- |
-| Param 2 Embedding | 53% | 68% | 0.633 |
-| Hashed words (keyword baseline) | 0% | 2% | 0.025 |
+| Param 2 Embedding | 58% | 70% | 0.666 |
+| Hashed words (keyword baseline) | 0% | 2% | 0.026 |
 
 Same sections, same scoring, only the vectors differ. Keyword search cannot answer
 these questions at all; the model puts the right section in the first three six times
@@ -121,7 +121,7 @@ your sentence
      ▼
 POST /api/embed ──► Param 2 Embedding (one call) ──► 1024 numbers
                                                         │
-                    cos(full text) + 0.8 x cos(title), over 358 sections
+        cos(full text) + 0.8 x cos(title, tapered by title length)
                                                         │
                                                         ▼
                                      top sections + the First Schedule row
