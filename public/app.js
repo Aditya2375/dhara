@@ -20,6 +20,24 @@ const el = {
   indexNote: document.getElementById("index-note"),
 };
 
+/* The Act's own name for an offence, if the person used it, is a precise signal:
+   "he snatched my chain" names snatching, so 304 comes first even though the model
+   reads the sentence as closer to theft in general. Same stemming as
+   scripts/build_index.mjs, and only for words long enough to mean something. */
+const STOP = new Set("a an the my our your his her their its this that these those is was were be been am are do did does have has had i we you he she they it me us them of to in on at for from with without and or but if then than so as by about into over after before out up down away off again very just not no yes someone somebody something man men person people".split());
+function stemWord(w) {
+  const t = w.toLowerCase();
+  for (const suf of ["ing", "ed", "es", "s"]) {
+    if (t.length > 4 && t.endsWith(suf)) return t.slice(0, -suf.length);
+  }
+  return t;
+}
+function queryTokens(text) {
+  return new Set((String(text).toLowerCase().match(/[a-z]+/g) || [])
+    .filter((w) => w.length >= 4 && !STOP.has(w))
+    .map(stemWord));
+}
+
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -99,7 +117,31 @@ function rank(idx, q) {
       acc / ((Math.sqrt(dn) || 1) * qn) + w * (tacc / ((Math.sqrt(tdn) || 1) * tn));
     out.push({ chunk: idx.chunks[i], score, passage: "" });
   }
-  return out.sort((a, b) => b.score - a.score);
+  out.sort((a, b) => b.score - a.score);
+
+  // The Act sometimes defines a specific offence as a special case of a general one:
+  // "Theft is snatching if, in order to commit theft, the offender suddenly or
+  // quickly or forcibly seizes ...". When the sentence names the specific offence and
+  // the general one is ranked above it, the specific one leads. Both facts come from
+  // the statute: the species link is parsed at build time, the name from the person's
+  // own words. Nothing else is reordered.
+  const words = state.queryTokens;
+  if (words && words.size) {
+    for (let i = 1; i < Math.min(10, out.length); i += 1) {
+      const sec = idx.sections[out[i].chunk.section] || {};
+      if (sec.speciesOf && sec.speciesWord && words.has(sec.speciesWord)) {
+        const genusTitle = sec.speciesOf;
+        const above = out.slice(0, i).some((r) => (idx.sections[r.chunk.section]?.title || "") === genusTitle);
+        if (above) {
+          const [hit] = out.splice(i, 1);
+          hit.specific = true;
+          out.unshift(hit);
+        }
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 async function search(text) {
@@ -281,6 +323,7 @@ async function run(text) {
     return;
   }
   state.lastQuery = q;
+  state.queryTokens = queryTokens(q);
   const runId = (state.runId += 1);
   el.submit.disabled = true;
   el.results.hidden = false;
