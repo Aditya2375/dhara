@@ -58,6 +58,15 @@ function loadIndex() {
   ]).then(([idx, buf, tbuf]) => {
     idx.q = new Int8Array(buf);
     idx.qt = new Int8Array(tbuf);
+    // A short title is the offence's name ("Theft", "Snatching"); a long one is a
+    // description ("Fraudulently suffering decree for sum not due"). Names are the
+    // sharper signal, so the title component is tapered by title length.
+    const beta = idx.titleLengthBeta ?? 0;
+    idx.titleScale = new Float32Array(idx.chunks.length);
+    idx.chunks.forEach((c, i) => {
+      const len = (idx.sections[c.section]?.title || "").length;
+      idx.titleScale[i] = 1 / (1 + (beta * len) / 40);
+    });
     idx.sections = idx.sections || {};
     state.index = idx;
     el.modelNote.textContent = idx.model === "hash-bow-baseline" ? "Keyword baseline (no model)" : idx.model;
@@ -97,6 +106,7 @@ function rank(idx, q) {
   tn = Math.sqrt(tn) || 1;
 
   const out = [];
+  const taper = idx.titleScale;
   for (let i = 0; i < idx.chunks.length; i += 1) {
     const off = i * dims;
     const scale = idx.scales[i] / 127;
@@ -114,7 +124,8 @@ function rank(idx, q) {
       tdn += tv * tv;
     }
     const score =
-      acc / ((Math.sqrt(dn) || 1) * qn) + w * (tacc / ((Math.sqrt(tdn) || 1) * tn));
+      acc / ((Math.sqrt(dn) || 1) * qn) +
+      w * taper[i] * (tacc / ((Math.sqrt(tdn) || 1) * tn));
     out.push({ chunk: idx.chunks[i], score, passage: "" });
   }
   out.sort((a, b) => b.score - a.score);
