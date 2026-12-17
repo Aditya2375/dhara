@@ -59,6 +59,17 @@ export default async function handler(req, res) {
     }
   }
 
+  const declared = Number(req.headers["content-length"] || 0);
+  if (declared > 32 * 1024) {
+    res.status(413).json({ error: "That is too long. Keep it under 2000 characters." });
+    return;
+  }
+  const type = String(req.headers["content-type"] || "");
+  if (type && !type.includes("application/json")) {
+    res.status(415).json({ error: "Send JSON: {\"text\": \"...\"}" });
+    return;
+  }
+
   let body = req.body;
   if (typeof body === "string") {
     try {
