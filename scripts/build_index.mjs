@@ -217,6 +217,7 @@ async function main() {
     centre: Array.from(full.centre, (x) => Number(x.toFixed(6))),
     titleCentre: Array.from(titles.centre, (x) => Number(x.toFixed(6))),
     titleWeight: 0.8,
+    titleLengthBeta: 0.3,
     sections: Object.fromEntries(
       sections.map((x) => {
         const rows = bySection.get(x.number) || [];
