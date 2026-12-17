@@ -26,17 +26,20 @@ const esc = (s) =>
 function loadIndex() {
   if (state.index) return Promise.resolve(state.index);
   if (state.loading) return state.loading;
+  const bin = (url) => fetch(url).then((r) => {
+    if (!r.ok) throw new Error("index unavailable");
+    return r.arrayBuffer();
+  });
   state.loading = Promise.all([
     fetch("/data/index.json").then((r) => {
       if (!r.ok) throw new Error("index unavailable");
       return r.json();
     }),
-    fetch("/data/vectors.bin").then((r) => {
-      if (!r.ok) throw new Error("vectors unavailable");
-      return r.arrayBuffer();
-    }),
-  ]).then(([idx, buf]) => {
+    bin("/data/vectors.bin"),
+    bin("/data/titles.bin"),
+  ]).then(([idx, buf, tbuf]) => {
     idx.q = new Int8Array(buf);
+    idx.qt = new Int8Array(tbuf);
     idx.sections = idx.sections || {};
     state.index = idx;
     el.modelNote.textContent = idx.model === "hash-bow-baseline" ? "Keyword baseline (no model)" : idx.model;
@@ -59,39 +62,62 @@ function loadIndex() {
 function rank(idx, q) {
   const dims = idx.dims;
   const centre = idx.centre;
+  const tCentre = idx.titleCentre;
+  const w = idx.titleWeight ?? 0.45;
+
   const qc = new Float32Array(dims);
+  const qt = new Float32Array(dims);
   let qn = 0;
+  let tn = 0;
   for (let d = 0; d < dims; d += 1) {
     qc[d] = q[d] - centre[d];
+    qt[d] = q[d] - tCentre[d];
     qn += qc[d] * qc[d];
+    tn += qt[d] * qt[d];
   }
   qn = Math.sqrt(qn) || 1;
+  tn = Math.sqrt(tn) || 1;
+
   const out = [];
   for (let i = 0; i < idx.chunks.length; i += 1) {
     const off = i * dims;
     const scale = idx.scales[i] / 127;
+    const tScale = idx.titleScales[i] / 127;
     let acc = 0;
     let dn = 0;
+    let tacc = 0;
+    let tdn = 0;
     for (let d = 0; d < dims; d += 1) {
       const v = idx.q[off + d] * scale - centre[d];
       acc += qc[d] * v;
       dn += v * v;
+      const tv = idx.qt[off + d] * tScale - tCentre[d];
+      tacc += qt[d] * tv;
+      tdn += tv * tv;
     }
-    out.push({ chunk: idx.chunks[i], score: acc / ((Math.sqrt(dn) || 1) * qn), passage: "" });
+    const score =
+      acc / ((Math.sqrt(dn) || 1) * qn) + w * (tacc / ((Math.sqrt(tdn) || 1) * tn));
+    out.push({ chunk: idx.chunks[i], score, passage: "" });
   }
   return out.sort((a, b) => b.score - a.score);
 }
 
 async function search(text) {
-  const idx = await loadIndex();
-  const res = await fetch("/api/embed", {
+  // The index and the model call are independent, so they run together: on a cold
+  // page that is one second saved, and it is the whole of the wait on a warm one.
+  const embedCall = fetch("/api/embed", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined,
   });
+  const [idx, res] = await Promise.all([loadIndex(), embedCall]);
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || "The model could not be reached.");
 
+  if (!Array.isArray(json.vector) || json.vector.length !== idx.dims) {
+    throw new Error("The model answered in a shape this page does not expect. Reload and try again.");
+  }
   const q = Float32Array.from(json.vector);
   const scored = rank(idx, q).map((r) => {
     const sec = idx.sections[r.chunk.section] || {};
@@ -159,7 +185,7 @@ function hitHTML(chunk, score, rank) {
       ${punish}
       <p class="hit-text clamped" id="text-${esc(chunk.id)}">${esc(chunk.text)}</p>
       <div class="hit-actions">
-        <button class="linkish" data-toggle="${esc(chunk.id)}">Read the full section</button>
+        <button class="linkish" data-toggle="${esc(chunk.id)}" aria-expanded="false" aria-controls="text-${esc(chunk.id)}">Read the full section</button>
         <button class="linkish" data-copy="${esc(chunk.number)}">Copy this section</button>
         <span class="score">${score.toFixed(3)}</span>
       </div>
@@ -199,17 +225,13 @@ function stepsFor(chunk) {
 }
 
 function renderResults({ scored, ms }) {
-  const top = scored.slice(0, 5).filter((s) => s.score > 0.2);
+  // Every query returns the nearest sections. There is no "nothing found" state on
+  // purpose: embedding similarity is not calibrated (a real question can score 0.31,
+  // and a keyboard mash can score higher by landing near the Act's average), so a
+  // threshold would either hide good answers or bless bad ones. The page shows the
+  // nearest sections, quotes the Act, and never claims a section is "the" answer.
+  const top = scored.slice(0, 5);
   el.results.hidden = false;
-
-  if (top.length === 0) {
-    el.results.innerHTML = `<div class="results-head"><h2>Nothing close enough</h2>
-      <span class="meta">${ms} ms</span></div>
-      <p class="state">No section of the Act reads close to that. Try describing what
-      actually happened, who did what, to what and how, rather than naming a crime.</p>`;
-    el.next.hidden = true;
-    return;
-  }
 
   const best = top[0].chunk;
   el.results.innerHTML = `
@@ -225,6 +247,22 @@ function renderResults({ scored, ms }) {
   el.next.hidden = false;
   el.next.innerHTML = `<h2>What to do in the first hour</h2>
     <ol class="steps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+
+  const head = el.results.querySelector("h2");
+  if (head) {
+    head.setAttribute("tabindex", "-1");
+    head.focus({ preventScroll: false });
+  }
+}
+
+function messageFor(err) {
+  if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return "The model took too long to answer. Try again, or shorten the description.";
+  }
+  if (err instanceof TypeError) {
+    return "No connection to the model. Check your network and try again.";
+  }
+  return err.message || "Something went wrong.";
 }
 
 function renderError(message) {
@@ -255,7 +293,7 @@ async function run(text) {
     renderResults(out);
   } catch (err) {
     if (runId !== state.runId) return;
-    renderError(err.message);
+    renderError(messageFor(err));
   } finally {
     if (runId === state.runId) el.submit.disabled = false;
   }
@@ -279,6 +317,7 @@ el.results.addEventListener("click", async (e) => {
     const p = document.getElementById(`text-${toggle.dataset.toggle}`);
     const clamped = p.classList.toggle("clamped");
     toggle.textContent = clamped ? "Read the full section" : "Show less";
+    toggle.setAttribute("aria-expanded", String(!clamped));
     return;
   }
   const copy = e.target.closest("[data-copy]");

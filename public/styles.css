@@ -138,6 +138,15 @@ h1 {
   outline: none;
 }
 #situation::placeholder { color: var(--ink-faint); opacity: 1; }
+#situation:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+/* The results heading is focused programmatically so screen readers land on the
+   answer; it is not an interactive control, so it gets no ring. */
+.results h2:focus { outline: none; }
+
+a:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
 
 .ask-foot {
   display: flex; align-items: center; justify-content: space-between;
@@ -376,6 +385,8 @@ h1 {
   margin: 0 0 .85rem;
   max-width: var(--measure);
 }
+.verdict.weak { color: var(--ink-soft); border-left: 2px solid var(--seal); padding-left: .9rem; }
+
 .punish .label {
   font-family: var(--sans);
   font-size: .68rem;
