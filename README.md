@@ -58,6 +58,33 @@ translation model, no OCR. The ranking is a dot product in the browser. The
 classification, the procedure steps, the language handling and the page are code
 and the Act's tables.
 
+## Languages
+
+Tested in the evaluation: English, Hindi, Marathi, Tamil and Bengali, twelve
+situations in each. The model covers English and the 22 scheduled languages, and
+nothing in the code assumes a script or a language, so the same page answers in
+Assamese, Telugu or Urdu; only those five have measured numbers.
+
+## Repository layout
+
+Judges look for the same files in every repo, so here is where each one lives.
+
+- `README.md` this file.
+- `.env.example` the variable names only. The real `.env` is gitignored and never
+  committed; the key is given in the submission form.
+- `package.json` the three scripts: `index`, `dev`, `eval`.
+- `api/`, `lib/`, `public/`, `scripts/` all the code, where the brief says `src/`:
+  the one serverless route, the model client, the page, the index builder.
+- `eval/` the evaluation, where the brief says `evaluation/`: `cases.json` the 60
+  test queries with the sections that cover them, `results.json` what the model and
+  the keyword baseline returned for every one of them, `table.md` the numbers,
+  `run_eval.mjs` the runner, `query_vectors.json` the query vectors as the live
+  endpoint returned them.
+- `data/`, `build_corpus.py`, `parse_schedule.py` how the Act and the First
+  Schedule became JSON.
+- `EVALUATION.md` the evaluation written up; `WALKTHROUGH.md` the build explained
+  end to end, in the order it happened.
+
 ## Why an embedding model and not keyword search
 
 The repository ships a keyword baseline (a hashed bag of words in the same vector
