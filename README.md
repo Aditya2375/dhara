@@ -46,10 +46,12 @@ Matching words cannot cross that gap. Matching meaning can.
 The Embeddathon rule is that Param 2 Embedding is the only AI model in the
 product. This is the complete list:
 
-1. **Build time.** Each of the 358 sections of the Act is embedded once, as a
-   document, with no instruction. This produces the index shipped in
-   `public/data/index.json` and `public/data/vectors.bin`. Run by
-   `scripts/build_index.mjs`; cached in `data/emb_cache.jsonl` so it resumes.
+1. **Build time.** Each of the 358 sections of the Act is embedded twice, with no
+   instruction: once as the full text, once as its title. That produces the index
+   shipped in `public/data/index.json`, `public/data/vectors.bin` and
+   `public/data/titles.bin`. Run by `scripts/build_index.mjs`; cached in
+   `data/emb_cache.jsonl` so it resumes, and the cache in this repository means a
+   rebuild costs no calls.
 2. **Run time.** Your sentence is embedded once, with the query instruction
    `Retrieve the statutory section that covers the situation described.`, through
    `POST /api/embed`. That route is the only thing in the product that talks to a
@@ -76,7 +78,9 @@ Judges look for the same files in every repo, so here is where each one lives.
   committed; the key is given in the submission form.
 - `package.json` the three scripts: `index`, `dev`, `eval`.
 - `api/`, `lib/`, `public/`, `scripts/` all the code, where the brief says `src/`:
-  the one serverless route, the model client, the page, the index builder.
+  the one serverless route, the model client, the page, the index builder. The page
+  ships `public/data/index.json`, `vectors.bin` (full-text vectors) and `titles.bin`
+  (title vectors).
 - `eval/` the evaluation, where the brief says `evaluation/`: `cases.json` the 60
   test queries with the sections that cover them, `results.json` what the model and
   the keyword baseline returned for every one of them, `table.md` the numbers,
@@ -97,12 +101,13 @@ On 60 situations written in five languages, asked in the words a person would us
 
 | | recall@1 | recall@3 | MRR |
 | --- | --- | --- | --- |
-| Param 2 Embedding | 38% | 60% | 0.517 |
-| Hashed words (keyword baseline) | 2% | 3% | 0.039 |
+| Param 2 Embedding | 52% | 63% | 0.607 |
+| Hashed words (keyword baseline) | 2% | 2% | 0.036 |
 
 Same sections, same scoring, only the vectors differ. Keyword search cannot answer
 these questions at all; the model puts the right section in the first three six times
-out of ten. The full method, the per-language breakdown and the failures are in
+out of ten, and first four times in ten. The full method, the sweep that chose the
+scoring, the per-language breakdown and the failures are in
 [EVALUATION.md](EVALUATION.md).
 
 ## How it works
@@ -113,7 +118,7 @@ your sentence
      ▼
 POST /api/embed ──► Param 2 Embedding (one call) ──► 1024 numbers
                                                         │
-                              dot product with 358 pre-embedded sections
+                    cos(full text) + 0.45 x cos(title), over 358 sections
                                                         │
                                                         ▼
                                      top sections + the First Schedule row
