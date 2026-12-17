@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dhara — say what happened, get the section</title>
+<meta name="description" content="Describe what happened, in any Indian language. Dhara finds the sections of the Bharatiya Nyaya Sanhita that cover it, with the Act's own words, the punishment, and what to do next." />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23faf7f1'/><text x='16' y='23' font-family='Georgia,serif' font-size='19' text-anchor='middle' fill='%238c2f1f'>ध</text></svg>" />
+</head>
+<body>
+<a class="skip" href="#ask">Skip to the question</a>
+
+<header class="masthead">
+  <div class="shell masthead-inner">
+    <div class="wordmark">
+      <span class="mark" aria-hidden="true">ध</span>
+      <span class="name">Dhara</span>
+    </div>
+    <nav class="masthead-nav">
+      <a href="#how">How it works</a>
+      <a href="#limits">What it is not</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero shell" id="ask">
+    <p class="eyebrow">Bharatiya Nyaya Sanhita, 2023</p>
+    <h1>Say what happened.</h1>
+    <p class="lede">
+      In your own words, in any Indian language. Dhara finds the sections of the
+      criminal law that cover it, quotes the Act, and tells you what to do next.
+    </p>
+
+    <form class="ask" id="ask-form" autocomplete="off">
+      <label class="visually-hidden" for="situation">What happened?</label>
+      <textarea id="situation" name="situation" rows="3" maxlength="2000"
+        placeholder="Someone took my scooter from outside my house last night…"></textarea>
+      <div class="ask-foot">
+        <span class="hint" id="hint">Any of the 22 scheduled languages, or English. No typing? Tap the microphone key on your keyboard and speak the sentence.</span>
+        <button type="submit" id="submit">Find the sections</button>
+      </div>
+    </form>
+
+    <div class="examples" id="examples" aria-label="Examples">
+      <button type="button" data-q="My phone was stolen from my pocket at the railway station.">Phone stolen at the station</button>
+      <button type="button" data-q="A shop took my money in advance and never delivered the goods.">Paid, nothing delivered</button>
+      <button type="button" data-q="My landlord threw my belongings out of the house and changed the lock.">Landlord threw my things out</button>
+      <button type="button" data-q="A man on a bike hit my scooter and drove away without stopping.">Hit and run</button>
+      <button type="button" data-q="Someone made a fake profile in my name and is messaging my friends.">Fake profile in my name</button>
+    </div>
+  </section>
+
+  <section class="results shell" id="results" aria-live="polite" hidden></section>
+
+  <section class="next shell" id="next" hidden></section>
+
+  <section class="how shell" id="how">
+    <h2>How it works</h2>
+    <div class="how-grid">
+      <div>
+        <h3>One model, one job</h3>
+        <p>
+          Param 2 Embedding, BharatGen's model, turns your sentence, and each
+          section of the Act twice, into lists of numbers: once for the section's
+          title and once for its text. Sections that mean the same thing as your
+          sentence sit closest to it, and a section whose title names the offence you
+          described counts for more than one that only describes it. Nothing else in
+          Dhara is a model: the classification, the procedure steps and the page are
+          ordinary code and the Act's own tables.
+        </p>
+      </div>
+      <div>
+        <h3>Why not search the words</h3>
+        <p>
+          You say "snatched my chain and ran". The Act says "dishonestly takes
+          movable property". Those share no words, and you may be typing in
+          Marathi while the Act is in English. Word-matching finds nothing here;
+          meaning-matching does.
+        </p>
+      </div>
+      <div>
+        <h3>Where the text comes from</h3>
+        <p>
+          The Act: the Gazette of India, 25 December 2023, the copy India Code
+          publishes as Act 45 of 2023. The classification of offences: the First
+          Schedule, from the National Crime Records Bureau.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="limits shell" id="limits">
+    <h2>What it is not</h2>
+    <p>
+      Dhara is a finder, not a lawyer. It shows you the sections that read closest
+      to your situation and the Act's own words for them, so you can check them
+      yourself. It does not decide your case, and a section that fits is not a
+      guarantee that a court will agree. For anything that matters, take the list
+      to a lawyer or to your District Legal Services Authority, where advice is free.
+    </p>
+    <p>
+      The classification comes from the First Schedule as the National Crime Records
+      Bureau publishes it. That copy has no row for 93 of the 358 sections, so for those
+      the page shows the Act's own words and says the entry is missing, rather than
+      guessing the punishment or the court.
+    </p>
+  </section>
+</main>
+
+<footer class="colophon shell">
+  <div>
+    <span id="model-note">Param 2 Embedding</span> ·
+    <span id="index-note"></span>
+  </div>
+  <div>
+    Built for the BharatGen Embeddathon, Techfest 2026 · <a href="https://github.com/Aditya2375/dhara">source</a> · MIT
+  </div>
+</footer>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>
