@@ -6,7 +6,8 @@
  *
  * Runs the same 60 situations (12 scenarios x en/hi/mr/ta/bn) through two rankers
  * over the same 358 sections:
- *   - Param 2 Embedding, query instruction, best-passage scoring (what the product does)
+ *   - Param 2 Embedding, query instruction, full-text vector fused with the title vector
+ *     (what the product does)
  *   - a hashed bag-of-words baseline in the same vector shape (what keyword search does)
  * and reports recall@1, recall@3 and MRR for each, per language, plus how consistent
  * the model's answers are across languages for the same situation.
@@ -24,34 +25,46 @@ const dataDir = path.resolve(root, "..", "data");
 const idx = JSON.parse(await readFile(path.join(root, "public", "data", "index.json"), "utf8"));
 const vecBuf = await readFile(path.join(root, "public", "data", "vectors.bin"));
 const q8 = new Int8Array(vecBuf.buffer, vecBuf.byteOffset, vecBuf.byteLength);
+const tBuf = await readFile(path.join(root, "public", "data", "titles.bin"));
+const t8 = new Int8Array(tBuf.buffer, tBuf.byteOffset, tBuf.byteLength);
+const TITLE_WEIGHT = idx.titleWeight ?? 0.45;
 
 /** dequantised vectors, exactly as the page scores them: centred, one per section */
-function dequantise() {
-  const { dims, chunks, scales, centre } = idx;
+function dequantise(buf, scales, centre) {
+  const { dims, chunks } = idx;
   return chunks.map((c, i) => {
     const raw = new Float64Array(dims);
     const off = i * dims;
-    for (let d = 0; d < dims; d += 1) raw[d] = (q8[off + d] / 127) * scales[i];
+    for (let d = 0; d < dims; d += 1) raw[d] = (buf[off + d] / 127) * scales[i];
     const v = new Float64Array(dims);
     for (let d = 0; d < dims; d += 1) v[d] = raw[d] - centre[d];
-    return { section: c.section, kind: c.kind, v: normalise(Array.from(v)) };
+    return { section: c.section, v: normalise(Array.from(v)) };
   });
 }
 
-const centre = idx.centre;
-const centreQuery = (q) => normalise(Array.from(q, (x, d) => x - centre[d]));
+const centreQuery = (q, centre) => normalise(Array.from(q, (x, d) => x - centre[d]));
 
-function rankAll(passages, qvec) {
-  const ranked = passages
-    .map((p) => ({ section: p.section, s: p.v.reduce((acc, x, i) => acc + x * qvec[i], 0) }))
-    .sort((a, b) => b.s - a.s);
-  return ranked.map((r) => r.section);
+function rankAll(passages, titlePassages, qvec, qtitle) {
+  const scored = passages.map((p, i) => ({
+    section: p.section,
+    s: p.v.reduce((acc, x, d) => acc + x * qvec[d], 0) +
+      TITLE_WEIGHT * titlePassages[i].v.reduce((acc, x, d) => acc + x * qtitle[d], 0),
+  }));
+  scored.sort((a, b) => b.s - a.s);
+  return scored.map((r) => r.section);
 }
 
-const modelPassages = dequantise();
+const modelPassages = dequantise(q8, idx.scales, idx.centre);
+const modelTitles = dequantise(t8, idx.titleScales, idx.titleCentre);
+// The baseline gets the same two components, hashed instead of embedded, so the
+// only difference between the two rankers stays the vectors.
 const baselinePassages = idx.chunks.map((c) => ({
   section: c.section,
-  v: hashVector(c.text || idx.sections[c.section]?.text || "", idx.dims),
+  v: hashVector(idx.sections[c.section]?.text || "", idx.dims),
+}));
+const baselineTitles = idx.chunks.map((c) => ({
+  section: c.section,
+  v: hashVector(idx.sections[c.section]?.title || "", idx.dims),
 }));
 
 const cases = JSON.parse(await readFile(path.join(here, "cases.json"), "utf8")).scenarios;
@@ -68,8 +81,10 @@ for (let i = 0; i < flat.length; i += 16) {
 process.stdout.write("\n");
 
 const rows = flat.map((c, i) => {
-  const m = rankAll(modelPassages, centreQuery(modelQ[i]));
-  const b = rankAll(baselinePassages, hashVector(c.q, idx.dims));
+  const qv = modelQ[i];
+  const m = rankAll(modelPassages, modelTitles, centreQuery(qv, idx.centre), centreQuery(qv, idx.titleCentre));
+  const bq = hashVector(c.q, idx.dims);
+  const b = rankAll(baselinePassages, baselineTitles, bq, bq);
   const hit = (ranked) => {
     const pos = ranked.findIndex((s) => c.expect.includes(s));
     return { r1: pos === 0 ? 1 : 0, r3: pos >= 0 && pos < 3 ? 1 : 0, rr: pos >= 0 ? 1 / (pos + 1) : 0, top: ranked.slice(0, 3) };
