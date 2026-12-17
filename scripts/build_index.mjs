@@ -20,7 +20,7 @@ import { readFile, writeFile, appendFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { embed, normalise } from "../lib/param2.mjs";
+import { embed, normalise, QUERY_INSTRUCTION } from "../lib/param2.mjs";
 import { hashVector } from "../lib/hashvec.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -32,7 +32,10 @@ const BATCH = 16;
 const CACHE = path.join(dataDir, "emb_cache.jsonl");
 
 function passages(section) {
-  const out = [{ kind: "t", text: section.title }];
+  // t  the bare title, embedded with no instruction (kept for the record)
+  // ti the same title embedded with the query instruction, which is what ships:
+  //    the query is instructed, so the title side should be too
+  const out = [{ kind: "t", text: section.title }, { kind: "ti", text: section.title }];
   out.push({ kind: "f", text: `${section.title}. ${section.text}`.slice(0, 1800) });
   const parts = section.text.replace(/\s+/g, " ").split(/(?<=[.;])\s+/);
   let buf = "";
@@ -48,6 +51,36 @@ function passages(section) {
   }
   if (buf && n < 6) out.push({ kind: "s", text: buf });
   return out;
+}
+
+/** Latin words in a title, stemmed and stripped of stopwords, for the exact-name rule. */
+const STOP = new Set("a an the my our your his her their its this that these those is was were be been am are do did does have has had i we you he she they it me us them of to in on at for from with without and or but if then than so as by about into over after before out up down away off again very just not no yes someone somebody something man men person people".split());
+function stemWord(w) {
+  const t = w.toLowerCase();
+  for (const suf of ["ing", "ed", "es", "s"]) {
+    if (t.length > 4 && t.endsWith(suf)) return t.slice(0, -suf.length);
+  }
+  return t;
+}
+/**
+ * The Act defines some offences as special cases of another:
+ *   "304. (1) Theft is snatching if, in order to commit theft, ..."
+ * so 304 is a species of Theft. Parsed here, used by the page to put the specific
+ * offence first when the person names it. Exactly one section in the Act is drafted
+ * this way.
+ */
+function speciesOf(section, allTitles) {
+  const m = /^\s*\d+\.\s*\(1\)\s*([A-Z][A-Za-z ,'-]{2,60}?)\s+is\s+([a-z]+)\s+if\b/.exec(section.text || "");
+  if (!m) return {};
+  const genus = m[1].trim();
+  const speciesWord = stemWord(m[2]);
+  return allTitles.has(genus) ? { speciesOf: genus, speciesWord } : {};
+}
+
+function tokensFor(text) {
+  return [...new Set((text.toLowerCase().match(/[a-z]+/g) || [])
+    .filter((w) => w.length >= 4 && !STOP.has(w))
+    .map(stemWord))];
 }
 
 async function loadCache() {
@@ -124,7 +157,10 @@ async function main() {
   } else {
     for (let i = 0; i < todo.length; i += BATCH) {
       const batch = todo.slice(i, i + BATCH);
-      const vecs = await embed(batch.map((c) => c.text), { dimensions: DIMS });
+      const instructed = batch.every((c) => c.kind === "ti");
+      const vecs = await embed(batch.map((c) => c.text), instructed
+        ? { instruction: QUERY_INSTRUCTION, dimensions: DIMS }
+        : { dimensions: DIMS });
       for (let j = 0; j < batch.length; j += 1) {
         const v = normalise(vecs[j]).map((x) => Number(x.toFixed(6)));
         cache.set(batch[j].id, v);
@@ -141,7 +177,7 @@ async function main() {
   // EVALUATION.md. Sentences are measured but not shipped, so the payload stays two
   // vectors per section.
   const shipped = chunks.filter((c) => c.kind === "f");
-  const shippedTitles = chunks.filter((c) => c.kind === "t");
+  const shippedTitles = chunks.filter((c) => c.kind === "ti");
   const dims = cache.get(shipped[0].id)?.length || DIMS;
 
   function pack(list) {
@@ -162,6 +198,7 @@ async function main() {
     return { centre, buf, scales };
   }
 
+  const titleSet = new Set(sections.map((x) => x.title));
   const full = pack(shipped);
   const titles = pack(shippedTitles);
 
@@ -179,7 +216,7 @@ async function main() {
     titleVectors: "/data/titles.bin",
     centre: Array.from(full.centre, (x) => Number(x.toFixed(6))),
     titleCentre: Array.from(titles.centre, (x) => Number(x.toFixed(6))),
-    titleWeight: 0.45,
+    titleWeight: 0.8,
     sections: Object.fromEntries(
       sections.map((x) => {
         const rows = bySection.get(x.number) || [];
@@ -188,6 +225,8 @@ async function main() {
           x.number,
           {
             title: x.title,
+            titleTokens: tokensFor(x.title),
+            ...speciesOf(x, titleSet),
             text: x.text,
             cognizable: first.cognizable || "",
             bailable: first.bailable || "",
