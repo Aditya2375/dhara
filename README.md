@@ -9,7 +9,9 @@ Bharatiya Nyaya Sanhita, 2023 that cover it, quotes the Act, tells you the
 punishment and whether the offence is cognizable and bailable, and then what to
 do in the first hour.
 
-Built for the BharatGen Embeddathon, Techfest 2026. Live link is added once the deployment is verified.
+Built for the BharatGen Embeddathon, Techfest 2026. Runs locally in two commands (see
+[Running it](#running-it)). The event's API key stops working at 9 pm on 17 December, so
+the repository is the record.
 
 ---
 
