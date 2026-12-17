@@ -44,11 +44,14 @@ function dequantise(buf, scales, centre) {
 
 const centreQuery = (q, centre) => normalise(Array.from(q, (x, d) => x - centre[d]));
 
+const TITLE_BETA = idx.titleLengthBeta ?? 0;
+const titleTaper = idx.chunks.map((c) => 1 / (1 + (TITLE_BETA * (idx.sections[c.section]?.title || "").length) / 40));
+
 function rankAll(passages, titlePassages, qvec, qtitle) {
   const scored = passages.map((p, i) => ({
     section: p.section,
     s: p.v.reduce((acc, x, d) => acc + x * qvec[d], 0) +
-      TITLE_WEIGHT * titlePassages[i].v.reduce((acc, x, d) => acc + x * qtitle[d], 0),
+      TITLE_WEIGHT * titleTaper[i] * titlePassages[i].v.reduce((acc, x, d) => acc + x * qtitle[d], 0),
   }));
   scored.sort((a, b) => b.s - a.s);
   return scored.map((r) => r.section);
