@@ -67,6 +67,37 @@ const baselineTitles = idx.chunks.map((c) => ({
   v: hashVector(idx.sections[c.section]?.title || "", idx.dims),
 }));
 
+const STOP = new Set("a an the my our your his her their its this that these those is was were be been am are do did does have has had i we you he she they it me us them of to in on at for from with without and or but if then than so as by about into over after before out up down away off again very just not no yes someone somebody something man men person people".split());
+function stemWord(w) {
+  const t = w.toLowerCase();
+  for (const suf of ["ing", "ed", "es", "s"]) {
+    if (t.length > 4 && t.endsWith(suf)) return t.slice(0, -suf.length);
+  }
+  return t;
+}
+function queryTokens(text) {
+  return new Set((String(text).toLowerCase().match(/[a-z]+/g) || [])
+    .filter((w) => w.length >= 4 && !STOP.has(w))
+    .map(stemWord));
+}
+/** The same species rule the page applies, so the numbers describe the product. */
+function applyNamed(ranked, text) {
+  const words = queryTokens(text);
+  if (!words.size) return ranked;
+  for (let i = 1; i < Math.min(10, ranked.length); i += 1) {
+    const sec = idx.sections[ranked[i]] || {};
+    if (sec.speciesOf && sec.speciesWord && words.has(sec.speciesWord)) {
+      const above = ranked.slice(0, i).some((r) => (idx.sections[r]?.title || "") === sec.speciesOf);
+      if (above) {
+        const [hit] = ranked.splice(i, 1);
+        ranked.unshift(hit);
+      }
+      break;
+    }
+  }
+  return ranked;
+}
+
 const cases = JSON.parse(await readFile(path.join(here, "cases.json"), "utf8")).scenarios;
 const flat = [];
 for (const s of cases) for (const [lang, q] of Object.entries(s.q)) flat.push({ id: s.id, expect: s.expect, lang, q });
@@ -82,7 +113,7 @@ process.stdout.write("\n");
 
 const rows = flat.map((c, i) => {
   const qv = modelQ[i];
-  const m = rankAll(modelPassages, modelTitles, centreQuery(qv, idx.centre), centreQuery(qv, idx.titleCentre));
+  const m = applyNamed(rankAll(modelPassages, modelTitles, centreQuery(qv, idx.centre), centreQuery(qv, idx.titleCentre)), c.q);
   const bq = hashVector(c.q, idx.dims);
   const b = rankAll(baselinePassages, baselineTitles, bq, bq);
   const hit = (ranked) => {
@@ -156,6 +187,28 @@ const out = {
   failures: rows.filter((r) => !r.model.r3).map((r) => ({ id: r.id, lang: r.lang, expect: r.expect, got: r.model.top })),
   rows,
 };
+// The six sentences on the page, measured on their own: these are the questions a
+// judge will actually type, so they get their own row rather than hiding in the 60.
+let examples = [];
+try {
+  const ex = JSON.parse(await readFile(path.join(here, "examples.json"), "utf8")).cases;
+  const exVecs = [];
+  for (let i = 0; i < ex.length; i += 8) {
+    const batch = ex.slice(i, i + 8);
+    const vs = await embed(batch.map((c) => c.q), { instruction: QUERY_INSTRUCTION, dimensions: idx.dims });
+    vs.forEach((v) => exVecs.push(normalise(v)));
+  }
+  examples = ex.map((c, i) => {
+    const qv = exVecs[i];
+    const ranked = applyNamed(rankAll(modelPassages, modelTitles, centreQuery(qv, idx.centre), centreQuery(qv, idx.titleCentre)), c.q);
+    const pos = ranked.findIndex((s) => c.expect.includes(s));
+    return { id: c.id, q: c.q, expect: c.expect, rank: pos >= 0 ? pos + 1 : null, top: ranked.slice(0, 5) };
+  });
+  out.examples = examples;
+} catch (err) {
+  console.log("\nexamples.json not scored:", err.message);
+}
+
 await writeFile(path.join(here, "results.json"), JSON.stringify(out, null, 1));
 await writeFile(path.join(here, "table.md"), lines.join("\n") + "\n");
 console.log(lines.join("\n"));

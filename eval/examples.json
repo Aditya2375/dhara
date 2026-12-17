@@ -1,0 +1,11 @@
+{
+  "note": "The six sentences the page offers as example buttons, plus the chain-snatch sentence used in the README and the demo. English only, measured separately from the 60-case set, because these are the questions a judge will actually type.",
+  "cases": [
+    { "id": "chain", "q": "A man on a bike snatched my gold chain and rode away.", "expect": ["304", "303"] },
+    { "id": "phone", "q": "My phone was stolen from my pocket at the railway station.", "expect": ["303"] },
+    { "id": "shop", "q": "A shop took my money in advance and never delivered the goods.", "expect": ["318"] },
+    { "id": "landlord", "q": "My landlord threw my belongings out of the house and changed the lock.", "expect": ["329", "330", "331", "324"] },
+    { "id": "hitrun", "q": "A man on a bike hit my scooter and drove away without stopping.", "expect": ["106", "281", "125"] },
+    { "id": "fake", "q": "Someone made a fake profile in my name and is messaging my friends.", "expect": ["336", "319", "356", "351"] }
+  ]
+}

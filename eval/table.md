@@ -1,12 +1,12 @@
 | | recall@1 | recall@3 | MRR |
 | --- | --- | --- | --- |
-| Param 2 Embedding | 52% | 63% | 0.607 |
-| Hashed words (keyword baseline) | 2% | 2% | 0.036 |
+| Param 2 Embedding | 53% | 68% | 0.633 |
+| Hashed words (keyword baseline) | 0% | 2% | 0.025 |
 
 | language | cases | recall@1 | recall@3 |
 | --- | --- | --- | --- |
-| en | 12 | 50% | 67% |
-| hi | 12 | 58% | 75% |
-| mr | 12 | 50% | 50% |
-| ta | 12 | 42% | 58% |
-| bn | 12 | 58% | 67% |
+| en | 12 | 50% | 75% |
+| hi | 12 | 67% | 67% |
+| mr | 12 | 50% | 67% |
+| ta | 12 | 50% | 67% |
+| bn | 12 | 50% | 67% |
