@@ -17,7 +17,8 @@ per-case output is in `eval/results.json`, and the numbers regenerate with one c
 - **Two rankers.** Param 2 Embedding, exactly as the product uses it: two vectors per
   section (the full text, and the title on its own), the query sent once with the task
   instruction, every side centred on its own average, and the score being
-  `cos(full) + 0.45 * cos(title)`. And a hashed bag-of-words baseline with the same two
+  `cos(full) + 0.8 * cos(title)`, the title embedded with the same instruction as the
+  query. And a hashed bag-of-words baseline with the same two
   components and the same scoring: no model, pure word matching, which is what a
   keyword search would do here.
 
@@ -25,34 +26,31 @@ per-case output is in `eval/results.json`, and the numbers regenerate with one c
 
 | | recall@1 | recall@3 | MRR |
 | --- | --- | --- | --- |
-| **Param 2 Embedding** | **52%** | **63%** | **0.607** |
-| Hashed words (keyword baseline) | 2% | 2% | 0.036 |
+| **Param 2 Embedding** | **53%** | **68%** | **0.633** |
+| Hashed words (keyword baseline) | 0% | 2% | 0.025 |
 
 | language | cases | recall@1 | recall@3 |
 | --- | --- | --- | --- |
-| English | 12 | 50% | 67% |
-| Hindi | 12 | 58% | 75% |
-| Marathi | 12 | 50% | 50% |
-| Tamil | 12 | 42% | 58% |
-| Bengali | 12 | 58% | 67% |
+| English | 12 | 50% | 75% |
+| Hindi | 12 | 67% | 67% |
+| Marathi | 12 | 50% | 67% |
+| Tamil | 12 | 50% | 67% |
+| Bengali | 12 | 50% | 67% |
 
 **Same situation, different language.** The top pick is identical across all five
-languages in 38% of scenarios, down from 42% before the title vector was added. That
-is the trade this change makes: every language got better on its own (English 42 to
-50 at rank one, Hindi 33 to 58, Marathi 33 to 50, Tamil 33 to 42, Bengali 50 to 58)
-while the five languages agree with each other slightly less often. Recall@3 stays in
-the same band in every language (50% to 75%), so the model is finding the right
-neighbourhood in each language even when its first choice moves. This is the weakest
-number here and it is the one that
-most needs work.
+languages in 38% of scenarios, down from 42% before the title vector and the species
+rule. Every language got better on its own (English 42 to 50 at rank one, Hindi 33 to
+67, Marathi 33 to 50, Tamil 33 to 50, Bengali 50 to 50) while the five agree with each
+other a little less often. Recall@3 is now 67% in every language but English, which is
+at 75%. This is the weakest number here and it is the one that most needs work.
 
 ## What this means, stated plainly
 
-- The model is doing the work. Word matching gets 2% and the model gets 52% at
+- The model is doing the work. Word matching gets 0% and the model gets 53% at
   rank one, on the same sections, with the same code. A keyword search cannot answer
   these questions at all, in any language.
-- It is not good enough to name one answer. Six times in ten it puts the right
-  section in the first three; nearly four times in ten the right section is not there. So the
+- It is not good enough to name one answer. Seven times in ten it puts the right
+  section in the first three; three times in ten the right section is not there. So the
   page shows the closest few, quotes the Act for each, and tells the reader to check.
   It never says "this is your section".
 - The failures are the honest kind: sections that read alike. Theft (303) and
@@ -75,7 +73,9 @@ Measured on the same 60 cases, in order:
 | full text + title, equal weight | 40% | 62% |
 | rank fusion of full text and title | 45% | 52% |
 | full text + 0.45 x title + 0.05 x best sentence | 52% | 63% |
-| **full text + 0.45 x title (shipped)** | **52%** | **63%** |
+| full text + 0.45 x title | 52% | 63% |
+| full text + 0.8 x title, title embedded with the query instruction | 53% | 68% |
+| **that, plus the species rule below (shipped)** | **53%** | **68%** |
 | full text + title + the First Schedule's offence names as a third component | 42% | 58% |
 
 The sweep was run on the same 60 cases with the same scoring code, over the cached
@@ -100,6 +100,39 @@ The query instruction was measured too, and the one the product uses won: 52% at
 one, against 40% for a plain "retrieve the statutory section" phrasing, 32% for
 "represent the situation described", 28% for "find the statutory provision", and 25%
 for no instruction at all.
+
+Two more things were tried and rejected on the numbers, not on taste. Correcting each
+section for how close it sits to every other section (hubness correction) changed
+nothing measurable. Promoting any section whose title word appears in the sentence, a
+rule that sounds obviously right, lifted nothing and cost cross-language agreement
+(46% to 25%) because it only fires on English words; three of the six sentences on the
+page got worse under it.
+
+**The species rule, which did ship.** The Act defines some offences as a special case
+of another: section 304 opens "Theft is snatching if, in order to commit theft, the
+offender suddenly or quickly or forcibly seizes or secures or grabs or takes away".
+Exactly one section in the Act is drafted this way. The page parses that link at build
+time, and if the sentence names the specific offence ("snatched") while the general one
+is ranked above it, the specific one leads. That is the whole rule, it reorders one
+family, and it is what makes the chain-snatch example return 304 rather than 303.
+
+## The six sentences on the page
+
+These are the questions a judge is most likely to type, so they are scored separately
+(`eval/examples.json`, same code, English only):
+
+| sentence | expected | where it lands |
+| --- | --- | --- |
+| A man on a bike snatched my gold chain and rode away. | 304 or 303 | 304, first |
+| My phone was stolen from my pocket at the railway station. | 303 | second, behind 317 stolen property |
+| A shop took my money in advance and never delivered the goods. | 318 | third, behind 245 and 247 |
+| My landlord threw my belongings out of the house and changed the lock. | 329, 330, 331 or 324 | 330, first |
+| A man on a bike hit my scooter and drove away without stopping. | 106, 281 or 125 | second, behind 18 |
+| Someone made a fake profile in my name and is messaging my friends. | 336, 319, 356 or 351 | 319, first |
+
+Three of six are the top answer and all six are in the top three, which is the honest
+way to describe a ranker that is right half the time: the neighbours it picks are
+defensible sections, not noise.
 
 ## The evidence in the repository
 

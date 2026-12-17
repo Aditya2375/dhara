@@ -35,6 +35,9 @@ Matching words cannot cross that gap. Matching meaning can.
 - **Show the law.** Each result carries the Act's own words, the punishment, and
   the entry for that offence in the First Schedule: cognizable or not, bailable or
   not, and which court tries it.
+- **Prefer the specific offence.** The Act defines some offences as a special case of
+  another ("Theft is snatching if..."). When your sentence names the specific one, that
+  section leads, so "he snatched my chain" returns 304 Snatching rather than 303 Theft.
 - **Tell you the next step.** The classification decides the procedure, and the
   procedure is ordinary code: a cognizable offence means an FIR at any police
   station (BNSS 173), a non-cognizable one means a complaint to the Magistrate
@@ -46,8 +49,8 @@ Matching words cannot cross that gap. Matching meaning can.
 The Embeddathon rule is that Param 2 Embedding is the only AI model in the
 product. This is the complete list:
 
-1. **Build time.** Each of the 358 sections of the Act is embedded twice, with no
-   instruction: once as the full text, once as its title. That produces the index
+1. **Build time.** Each of the 358 sections of the Act is embedded twice: the full
+   text with no instruction, and the title with the same instruction the query uses. That produces the index
    shipped in `public/data/index.json`, `public/data/vectors.bin` and
    `public/data/titles.bin`. Run by `scripts/build_index.mjs`; cached in
    `data/emb_cache.jsonl` so it resumes, and the cache in this repository means a
@@ -101,8 +104,8 @@ On 60 situations written in five languages, asked in the words a person would us
 
 | | recall@1 | recall@3 | MRR |
 | --- | --- | --- | --- |
-| Param 2 Embedding | 52% | 63% | 0.607 |
-| Hashed words (keyword baseline) | 2% | 2% | 0.036 |
+| Param 2 Embedding | 53% | 68% | 0.633 |
+| Hashed words (keyword baseline) | 0% | 2% | 0.025 |
 
 Same sections, same scoring, only the vectors differ. Keyword search cannot answer
 these questions at all; the model puts the right section in the first three six times
@@ -118,7 +121,7 @@ your sentence
      ▼
 POST /api/embed ──► Param 2 Embedding (one call) ──► 1024 numbers
                                                         │
-                    cos(full text) + 0.45 x cos(title), over 358 sections
+                    cos(full text) + 0.8 x cos(title), over 358 sections
                                                         │
                                                         ▼
                                      top sections + the First Schedule row

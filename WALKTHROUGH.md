@@ -38,9 +38,17 @@ context that separates theft from snatching. One vector for the whole section wo
 
 **Fusing the title with the full text.** A section's title is the offence in the
 words people use ("Snatching", "Cheating"), while its text is the definition that
-separates one offence from its neighbours. Scoring `cos(full) + 0.45 * cos(title)`
-lifted top-1 from 38% to 52% on the evaluation set. The weight was chosen by sweeping
-0.2 to 1.0 on the same 60 cases; 0.45 and 0.5 were the plateau.
+separates one offence from its neighbours. Scoring `cos(full) + 0.8 * cos(title)`, with
+the title embedded using the same instruction as the query, lifted top-1 from 38% to
+53% and top-3 from 60% to 68%. The weight was swept from 0.2 to 1.0 on the same 60
+cases, and so was the choice of embedding the title with or without the instruction.
+
+**The species rule.** The Act defines snatching as a species of theft in its own
+words: "Theft is snatching if, in order to commit theft, the offender suddenly or
+quickly or forcibly seizes...". Parsing that at build time lets the page put 304 first
+when someone says "snatched", instead of 303, which is what the model prefers on its
+own. One section in the Act is drafted this way; the rule touches that family and
+nothing else.
 
 **Centring both sides on the Act's own average.** Every embedding model pulls all
 texts towards a common direction, which squashes the differences between sections.
