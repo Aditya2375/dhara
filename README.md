@@ -107,6 +107,10 @@ On 60 situations written in five languages, asked in the words a person would us
 | Param 2 Embedding | 58% | 70% | 0.666 |
 | Hashed words (keyword baseline) | 0% | 2% | 0.026 |
 
+These are tuning-set numbers, not held-out accuracy: the scoring weights were chosen
+on these same 60 cases, so a set nobody tuned on would score lower. [EVALUATION.md](EVALUATION.md)
+says the same in its own section, and the raw per-case output is in the repository.
+
 Same sections, same scoring, only the vectors differ. Keyword search cannot answer
 these questions at all; the model puts the right section in the first three six times
 out of ten, and first four times in ten. The full method, the sweep that chose the

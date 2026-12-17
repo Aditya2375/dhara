@@ -154,6 +154,18 @@ is close to a coin toss and the evaluation should say so rather than round it up
   `titles.bin`) is the real output of embedding the 358 sections twice, once as full
   text and once as title, not a stub.
 
+## These are tuning-set numbers, not held-out accuracy
+
+Say it plainly: the weights in the scoring (`0.8` for the title, the length taper, the
+species rule) were chosen by sweeping on these same 60 cases. Every number above is
+therefore measured on the set the ranking was tuned on, and a held-out set would score
+lower. No held-out set was built, because the honest way to build one needs more
+labelled situations than 24 hours allowed, and inventing one now would be tuning on it
+in the next step. What the numbers do support is a comparison: the same 60 cases, the
+same code, the model against a keyword baseline, and the earlier scoring against the
+later one. What they do not support is a claim about how it would do on questions
+nobody has seen.
+
 ## Limits of this evaluation
 
 - The labels are written by the person who built the product. They are in the
