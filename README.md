@@ -10,8 +10,10 @@ punishment and whether the offence is cognizable and bailable, and then what to
 do in the first hour.
 
 Built for the BharatGen Embeddathon, Techfest 2026. Runs locally in two commands (see
-[Running it](#running-it)). The event's API key stops working at 9 pm on 17 December, so
-the repository is the record.
+[Running it](#running-it)). The event's key is a 24-hour launch-day key: the event page
+says API access ends at 6 pm IST on 17 December, which is before the extended submission
+deadline. After that the key stops answering, so the repository is the record: clone it,
+put any working key for the same model in `.env`, and it runs again.
 
 ---
 
